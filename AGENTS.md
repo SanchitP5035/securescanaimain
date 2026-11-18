@@ -28,3 +28,12 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Scan engine logic (types, risk scoring, de-duplication, demo data) lives in `src/lib/scanner/`; pages only render it. Why: one tested source for scoring rules.
+- OWASP ZAP is called only from server functions in `src/lib/scanner/zap.functions.ts`, with the ZAP URL/key from Settings, blocking private hosts. Why: avoids browser CORS and limits the server to ZAP API calls.
+- Demo Scan output must always be labelled as demo/sample data in UI and PDF. Why: never present simulated findings as real scans.
+- Scans and settings persist in browser localStorage via `src/lib/store.ts` (useSyncExternalStore with empty server snapshot). Why: no login needed for demos; SSR-safe hydration.
+- AI prioritisation runs through the Lovable AI Gateway SDK in `ai.functions.ts`, falling back to the labelled rule-based prioritiser on failure. Why: the demo never dead-ends.
+- PDF reports are generated client-side with jsPDF (dynamically imported). Use ASCII arrows/symbols only in PDF text. Why: built-in PDF fonts lack those glyphs.

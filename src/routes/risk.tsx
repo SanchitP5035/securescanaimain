@@ -1,0 +1,243 @@
+import { useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { Brain, Loader2, Sparkles } from "lucide-react";
+import {
+  CartesianGrid,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+  ZAxis,
+  Cell,
+} from "recharts";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  DemoNotice,
+  EmptyState,
+  PageHeader,
+  Panel,
+  RiskGauge,
+  SEV_COLOR_VAR,
+  SEV_TEXT,
+  SeverityBadge,
+} from "@/components/app/bits";
+import { ScanPicker, validateScanSearch } from "@/components/app/scan-picker";
+import { FindingSheet } from "@/components/app/finding-sheet";
+import { useScan, useScans } from "@/lib/store";
+import { countBySeverity, RISK_WEIGHTS, SEVERITY_THRESHOLDS } from "@/lib/scanner/risk";
+import { runPrioritisation } from "@/lib/scanner/prioritise";
+import { SEVERITIES, type Finding } from "@/lib/scanner/types";
+
+export const Route = createFileRoute("/risk")({
+  validateSearch: validateScanSearch,
+  head: () => ({
+    meta: [
+      { title: "Risk Analysis · SecureScan AI" },
+      { name: "description", content: "Risk scoring and AI-based prioritisation into Critical, High, Medium and Low." },
+      { property: "og:title", content: "Risk Analysis · SecureScan AI" },
+      { property: "og:description", content: "Risk scoring and AI-based vulnerability prioritisation." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: RiskAnalysis,
+});
+
+function RiskAnalysis() {
+  const { scan: scanId } = Route.useSearch();
+  const scans = useScans();
+  const scan = useScan(scanId);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<Finding | null>(null);
+
+  if (!scan) {
+    return (
+      <>
+        <PageHeader title="Risk Analysis" />
+        <EmptyState title="Nothing to analyse yet" text="Run a scan first, then come back to prioritise its findings." />
+      </>
+    );
+  }
+
+  const counts = countBySeverity(scan.findings);
+  const byId = new Map(scan.findings.map((f) => [f.id, f]));
+  const points = scan.findings.map((f) => ({
+    x: f.factors.exploitability,
+    y: f.factors.severity,
+    z: f.factors.exposure * 40,
+    name: f.title,
+    sev: f.severity,
+  }));
+
+  const run = async () => {
+    setBusy(true);
+    await runPrioritisation(scan);
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Risk Analysis"
+        description="Every finding is scored on impact, exploitability and exposure, then prioritised by AI into a remediation plan."
+        actions={<ScanPicker scans={scans} current={scan} to="/risk" />}
+      />
+      {scan.mode === "demo" && <DemoNotice className="mb-4" />}
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-[auto_1fr]">
+        <Panel className="flex flex-col items-center justify-center p-6">
+          <RiskGauge score={scan.overallRisk} size={170} />
+          <p className="mt-3 text-center text-xs text-muted-foreground">Overall site risk</p>
+        </Panel>
+        <div className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {SEVERITIES.map((s) => {
+            const t = SEVERITY_THRESHOLDS.find((x) => x.severity === s)!;
+            const upper = SEVERITY_THRESHOLDS[SEVERITY_THRESHOLDS.indexOf(t) - 1]?.min;
+            return (
+              <Panel key={s} className="p-5">
+                <div className="flex items-center justify-between">
+                  <SeverityBadge severity={s} />
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {t.min}–{upper ? upper - 1 : 100}
+                  </span>
+                </div>
+                <div className={`mt-3 font-display text-4xl font-bold ${SEV_TEXT[s]}`}>{counts[s]}</div>
+                <div className="mt-3 h-1.5 rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${scan.findings.length ? (counts[s] / scan.findings.length) * 100 : 0}%`,
+                      background: SEV_COLOR_VAR[s],
+                    }}
+                  />
+                </div>
+              </Panel>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="mb-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <Panel>
+          <CardHeader className="flex-row items-start justify-between gap-4">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Brain className="size-5 text-primary" /> AI prioritisation
+              </CardTitle>
+              <CardDescription>
+                {scan.ai
+                  ? `${scan.ai.source === "ai" ? "Generated by " + scan.ai.model : "Rule-based fallback"} · ${new Date(scan.ai.generatedAt).toLocaleString()}`
+                  : "Rank findings into a remediation plan using AI."}
+              </CardDescription>
+            </div>
+            <Button variant="hero" onClick={run} disabled={busy || scan.findings.length === 0}>
+              {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+              {scan.ai ? "Re-run" : "Prioritise with AI"}
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {!scan.ai ? (
+              <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+                {busy ? "Analysing findings…" : "No prioritisation yet."}
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant={scan.ai.source === "ai" ? "ai" : "outline"}>
+                    {scan.ai.source === "ai" ? "AI generated" : "Rule-based"}
+                  </Badge>
+                  {scan.ai.note && <span className="text-xs text-warning">{scan.ai.note}</span>}
+                </div>
+                <p className="rounded-lg border border-primary/30 bg-primary/5 p-4 text-sm leading-relaxed">{scan.ai.summary}</p>
+                <ol className="space-y-2">
+                  {scan.ai.priorities.map((p) => {
+                    const f = byId.get(p.findingId);
+                    if (!f) return null;
+                    return (
+                      <li key={p.findingId}>
+                        <button
+                          type="button"
+                          onClick={() => setOpen(f)}
+                          className="flex w-full gap-3 rounded-lg border bg-background/40 p-3 text-left hover:border-primary/50"
+                        >
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-primary font-mono text-xs font-bold text-primary-foreground">
+                            {p.rank}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{f.title}</span>
+                              <SeverityBadge severity={f.severity} />
+                              <span className="text-xs text-muted-foreground">Effort: {p.effort}</span>
+                            </span>
+                            <span className="mt-1 block text-xs text-muted-foreground">{p.rationale}</span>
+                            <span className="mt-1 block text-xs text-foreground/80">→ {p.action}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            )}
+          </CardContent>
+        </Panel>
+
+        <Panel>
+          <CardHeader>
+            <CardTitle>Risk matrix</CardTitle>
+            <CardDescription>Impact vs. exploitability · bubble size = exposure</CardDescription>
+          </CardHeader>
+          <CardContent className="h-72">
+            <ResponsiveContainer>
+              <ScatterChart margin={{ top: 10, right: 10, bottom: 10, left: -10 }}>
+                <CartesianGrid stroke="var(--border)" />
+                <XAxis type="number" dataKey="x" name="Exploitability" domain={[0, 10]} stroke="var(--muted-foreground)" fontSize={11} />
+                <YAxis type="number" dataKey="y" name="Impact" domain={[0, 10]} stroke="var(--muted-foreground)" fontSize={11} />
+                <ZAxis type="number" dataKey="z" range={[60, 400]} />
+                <Tooltip
+                  cursor={{ strokeDasharray: "3 3" }}
+                  contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }}
+                  formatter={(v: number, n: string) => [v, n]}
+                  labelFormatter={() => ""}
+                />
+                <Scatter data={points} isAnimationActive={false}>
+                  {points.map((p, i) => (
+                    <Cell key={i} fill={SEV_COLOR_VAR[p.sev]} fillOpacity={0.8} />
+                  ))}
+                </Scatter>
+              </ScatterChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Panel>
+      </div>
+
+      <Panel>
+        <CardHeader>
+          <CardTitle>How the risk score works</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 text-sm md:grid-cols-3">
+          <Explain title={`Impact (${RISK_WEIGHTS.severity * 100}%)`} text="Damage if exploited, based on the vulnerability class (e.g. SQL injection ≫ missing header)." />
+          <Explain title={`Exploitability (${RISK_WEIGHTS.exploitability * 100}%)`} text="How easy it is to exploit, adjusted by the scanner's confidence in the finding." />
+          <Explain title={`Exposure (${RISK_WEIGHTS.exposure * 100}%)`} text="Sensitive endpoints (login, admin, API), user-controlled parameters and number of affected pages." />
+          <p className="font-mono text-xs text-muted-foreground md:col-span-3">
+            score = (0.5 × impact + 0.3 × exploitability + 0.2 × exposure) × 10 → Critical ≥ 85 · High ≥ 65 · Medium ≥ 40 · Low &lt; 40
+          </p>
+        </CardContent>
+      </Panel>
+      <FindingSheet finding={open} onClose={() => setOpen(null)} />
+    </>
+  );
+}
+
+function Explain({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="rounded-lg border bg-background/40 p-4">
+      <div className="font-semibold text-primary">{title}</div>
+      <p className="mt-1 text-muted-foreground">{text}</p>
+    </div>
+  );
+}
