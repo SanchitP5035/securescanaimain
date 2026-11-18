@@ -113,7 +113,7 @@ function Dashboard() {
               <ModeBadge mode={latest.mode} />
               <span className="text-xs text-muted-foreground">{new Date(latest.startedAt).toLocaleString()}</span>
             </div>
-            <h2 className="mt-2 break-all text-2xl font-bold">{hostOf(latest.targetUrl)}</h2>
+            <h2 className="mt-2 break-words text-xl font-bold sm:text-2xl">{hostOf(latest.targetUrl)}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {latest.rawAlertCount} raw alerts were reduced to {latest.findings.length} unique findings after removing{" "}
               {latest.duplicatesRemoved} duplicates.
@@ -130,7 +130,7 @@ function Dashboard() {
         </div>
       </Panel>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Critical" value={counts.Critical} tone="text-sev-critical" icon={<AlertOctagon />} hint="Fix immediately" />
         <StatCard label="High" value={counts.High} tone="text-sev-high" icon={<AlertTriangle />} hint="Fix this sprint" />
         <StatCard label="Unique findings" value={latest.findings.length} icon={<Bug />} hint={`across ${latest.findings.reduce((n, f) => n + f.instances.length, 0)} locations`} />

@@ -89,7 +89,7 @@ function Reports() {
               <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
                 <FileText className="size-4 text-primary" /> Vulnerability assessment report
               </div>
-              <h2 className="mt-2 break-all text-2xl font-bold">{scan.targetUrl}</h2>
+              <h2 className="mt-2 break-words text-xl font-bold sm:text-2xl">{scan.targetUrl}</h2>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <ModeBadge mode={scan.mode} />
                 {new Date(scan.startedAt).toLocaleString()} · {Math.round(scan.durationMs / 1000)} s · {settings.organization}
@@ -99,7 +99,7 @@ function Reports() {
           </div>
         </div>
         <CardContent className="space-y-8 p-6">
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {SEVERITIES.map((s) => (
               <div key={s} className="rounded-lg border bg-background/40 p-4">
                 <div className="text-xs uppercase tracking-wider text-muted-foreground">{s}</div>

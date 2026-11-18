@@ -93,7 +93,7 @@ function RiskAnalysis() {
           <RiskGauge score={scan.overallRisk} size={170} />
           <p className="mt-3 text-center text-xs text-muted-foreground">Overall site risk</p>
         </Panel>
-        <div className="grid content-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 content-start gap-4 xl:grid-cols-4">
           {SEVERITIES.map((s) => {
             const t = SEVERITY_THRESHOLDS.find((x) => x.severity === s)!;
             const upper = SEVERITY_THRESHOLDS[SEVERITY_THRESHOLDS.indexOf(t) - 1]?.min;

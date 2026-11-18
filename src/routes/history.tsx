@@ -45,7 +45,7 @@ function HistoryPage() {
         <EmptyState title="No previous scans" text="Completed scans will appear here." />
       ) : (
         <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard label="Total scans" value={scans.length} />
             <StatCard label="Unique findings" value={total} />
             <StatCard label="Duplicates removed" value={dupes} tone="text-success" />
