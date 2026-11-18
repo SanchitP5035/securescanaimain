@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Progress } from "@/components/ui/progress";
 import { CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { PageHeader, Panel } from "@/components/app/bits";
+import { BackendStatus } from "@/components/app/backend-status";
 import { isZapConfigured, useSettings } from "@/lib/store";
 import { resetJob, startScan, useScanJob } from "@/lib/scanner/runner";
 import type { ScanMode } from "@/lib/scanner/types";
@@ -76,6 +77,7 @@ function NewScan() {
         title="New Scan"
         description="Scan only websites you own or have explicit written permission to test. Unauthorised scanning may be illegal."
       />
+      <BackendStatus />
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
         <Panel>
           <CardHeader>

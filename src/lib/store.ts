@@ -5,6 +5,7 @@ const SCANS_KEY = "securescan.scans.v1";
 const SETTINGS_KEY = "securescan.settings.v1";
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  backendUrl: "",
   zapUrl: "",
   zapApiKey: "",
   organization: "University Engineering Project",

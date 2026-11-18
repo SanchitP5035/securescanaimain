@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CheckCircle2, Database, Loader2, PlugZap, Save, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Database, Loader2, PlugZap, Save, Server, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { clearScans, getScans, saveScan, saveSettings, useSettings } from "@/lib
 import { buildSampleScans } from "@/lib/scanner/runner";
 import { zapTestConnection } from "@/lib/scanner/zap.functions";
 import type { AppSettings } from "@/lib/scanner/types";
+import { DEFAULT_BACKEND_URL, validateBackendUrl } from "@/lib/backend/config";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -38,6 +39,14 @@ function SettingsPage() {
   const set = <K extends keyof AppSettings>(k: K, v: AppSettings[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const save = () => {
+    const backendUrl = form.backendUrl.trim();
+    if (backendUrl) {
+      const err = validateBackendUrl(backendUrl);
+      if (err) {
+        toast.error(err);
+        return;
+      }
+    }
     if (form.zapUrl.trim()) {
       try {
         new URL(form.zapUrl.trim());
@@ -46,7 +55,7 @@ function SettingsPage() {
         return;
       }
     }
-    saveSettings({ ...form, zapUrl: form.zapUrl.trim(), defaultMode: form.zapUrl.trim() ? form.defaultMode : "demo" });
+    saveSettings({ ...form, backendUrl, zapUrl: form.zapUrl.trim(), defaultMode: form.zapUrl.trim() ? form.defaultMode : "demo" });
     toast.success("Settings saved");
   };
 
@@ -131,6 +140,33 @@ function SettingsPage() {
         </Panel>
 
         <div className="space-y-6">
+          <Panel>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Server className="size-5 text-primary" /> Flask backend
+              </CardTitle>
+              <CardDescription>
+                Your Flask + OWASP ZAP backend. Cloudflare quick-tunnel URLs change when the tunnel restarts — paste the
+                new one here. Leave empty to use the default.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="backendUrl">Backend base URL</Label>
+                <Input
+                  id="backendUrl"
+                  placeholder={DEFAULT_BACKEND_URL}
+                  value={form.backendUrl}
+                  onChange={(e) => set("backendUrl", e.target.value)}
+                  className="bg-background/60 font-mono"
+                />
+              </div>
+              <Button variant="outline" onClick={save}>
+                <Save /> Save
+              </Button>
+            </CardContent>
+          </Panel>
+
           <Panel>
             <CardHeader>
               <CardTitle>Report details</CardTitle>

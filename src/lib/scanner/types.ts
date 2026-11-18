@@ -95,6 +95,8 @@ export interface Scan {
 }
 
 export interface AppSettings {
+  /** Optional override for the Flask backend base URL; empty uses DEFAULT_BACKEND_URL. */
+  backendUrl: string;
   zapUrl: string;
   zapApiKey: string;
   organization: string;
