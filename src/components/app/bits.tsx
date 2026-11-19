@@ -59,8 +59,12 @@ export function PageHeader({
   );
 }
 
-export function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <Card className={cn("bg-gradient-surface shadow-card border-border/80", className)}>{children}</Card>;
+export function Panel({ className, children, id }: { className?: string; children: ReactNode; id?: string }) {
+  return (
+    <Card id={id} className={cn("bg-gradient-surface shadow-card border-border/80", className)}>
+      {children}
+    </Card>
+  );
 }
 
 export function StatCard({

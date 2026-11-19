@@ -137,7 +137,7 @@ function Dashboard() {
         <StatCard label="Duplicates removed" value={latest.duplicatesRemoved} tone="text-success" icon={<CopyMinus />} hint={`from ${latest.rawAlertCount} raw alerts`} />
       </div>
 
-      <div className="mb-6 grid gap-4 lg:grid-cols-3">
+      <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel>
           <CardHeader>
             <CardTitle className="text-base">Severity distribution</CardTitle>
@@ -155,7 +155,7 @@ function Dashboard() {
             </ResponsiveContainer>
           </CardContent>
         </Panel>
-        <Panel className="lg:col-span-2">
+        <Panel className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">Findings by category</CardTitle>
           </CardHeader>
@@ -173,8 +173,8 @@ function Dashboard() {
         </Panel>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Panel className="lg:col-span-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Panel className="min-w-0 lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Activity className="size-4 text-primary" /> Risk trend

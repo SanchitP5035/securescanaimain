@@ -82,6 +82,13 @@ function NewScan() {
     if (job.phase === "error") toast.error("Scan failed", { description: job.error });
   }, [job.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // On phones the progress panel sits below the form; bring it into view when a scan starts.
+  useEffect(() => {
+    if (job.phase === "running" && window.innerWidth < 1024) {
+      document.getElementById("scan-progress")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [job.phase]);
+
   // Fetch real results once shortly after the backend accepts the scan; the user can refresh any time.
   useEffect(() => {
     if (job.phase !== "started") return;
@@ -219,7 +226,7 @@ function NewScan() {
           </CardContent>
         </Panel>
 
-        <Panel className="overflow-hidden">
+        <Panel id="scan-progress" className="scroll-mt-20 overflow-hidden">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Terminal className="size-4 text-primary" /> Scan progress
