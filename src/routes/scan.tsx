@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { CheckCircle2, Loader2, Radar, ShieldAlert, Terminal, XCircle } from "lucide-react";
+import { CheckCircle2, Download, Loader2, Radar, ShieldAlert, Terminal, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,8 +12,8 @@ import { CardContent, CardHeader, CardTitle, CardDescription } from "@/component
 import { PageHeader, Panel } from "@/components/app/bits";
 import { BackendStatus } from "@/components/app/backend-status";
 import { isZapConfigured, useSettings } from "@/lib/store";
-import { resetJob, startScan, useScanJob } from "@/lib/scanner/runner";
-import type { ScanMode } from "@/lib/scanner/types";
+import { fetchBackendResults, resetJob, startScan, useScanJob, type Engine } from "@/lib/scanner/runner";
+import type { BackendHealth } from "@/lib/backend/config";
 import { validateTarget } from "@/lib/scanner/validate";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/scan")({
   head: () => ({
     meta: [
       { title: "New Scan · SecureScan AI" },
-      { name: "description", content: "Start an authorised vulnerability scan with OWASP ZAP or Demo Scan mode." },
+      { name: "description", content: "Start an authorised vulnerability scan with OWASP ZAP via your Flask backend, or Demo Scan mode." },
       { property: "og:title", content: "New Scan · SecureScan AI" },
       { property: "og:description", content: "Enter an authorised URL and start a vulnerability scan." },
       { property: "og:type", content: "website" },
@@ -37,38 +37,68 @@ const PRACTICE_TARGETS = [
   "https://juice-shop.herokuapp.com",
 ];
 
+const ENGINE_LABEL: Record<Engine, string> = {
+  demo: "Demo Scan",
+  zap: "OWASP ZAP (direct)",
+  backend: "OWASP ZAP via Flask backend",
+};
+
+const RISK_TEXT = { High: "text-sev-high", Medium: "text-sev-medium", Low: "text-sev-low", Informational: "text-muted-foreground" } as const;
+
 function NewScan() {
   const settings = useSettings();
   const zapReady = isZapConfigured(settings);
   const job = useScanJob();
   const [url, setUrl] = useState("");
   const [authorized, setAuthorized] = useState(false);
-  const [mode, setMode] = useState<ScanMode>("demo");
+  const [engine, setEngine] = useState<Engine>("demo");
+  const [picked, setPicked] = useState(false);
   const [active, setActive] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [health, setHealth] = useState<BackendHealth | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const backendUp = health?.state === "connected";
+
+  const onHealth = useCallback((h: BackendHealth | null) => setHealth(h), []);
+  const pick = (e: Engine) => {
+    setPicked(true);
+    setEngine(e);
+  };
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [job.log.length]);
 
   useEffect(() => {
-    setMode(zapReady && settings.defaultMode === "zap" ? "zap" : "demo");
-  }, [zapReady, settings.defaultMode]);
+    if (picked) return;
+    if (backendUp) setEngine("backend");
+    else setEngine(zapReady && settings.defaultMode === "zap" ? "zap" : "demo");
+  }, [picked, backendUp, zapReady, settings.defaultMode]);
 
   useEffect(() => {
     if (job.phase === "done") toast.success("Scan complete", { description: job.log.at(-1)?.text });
+    if (job.phase === "started")
+      toast.success("Real ZAP scan started", { description: `ZAP scan ID ${job.backend?.zapScanId ?? "?"}` });
     if (job.phase === "error") toast.error("Scan failed", { description: job.error });
   }, [job.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Fetch real results once shortly after the backend accepts the scan; the user can refresh any time.
+  useEffect(() => {
+    if (job.phase !== "started") return;
+    const t = setTimeout(() => void fetchBackendResults(), 8000);
+    return () => clearTimeout(t);
+  }, [job.phase]);
+
   const urlError = validateTarget(url);
   const running = job.phase === "running";
-  const canStart = !urlError && authorized && !running && (mode === "demo" || zapReady);
+  const engineReady = engine === "demo" || (engine === "zap" && zapReady) || (engine === "backend" && backendUp);
+  const canStart = !urlError && authorized && !running && engineReady;
+  const isBackendJob = job.engine === "backend" && job.phase !== "idle";
 
   const onStart = () => {
     setTouched(true);
     if (!canStart) return;
-    void startScan(url.trim(), mode, active);
+    void startScan(url.trim(), engine, active);
   };
 
   return (
@@ -77,7 +107,7 @@ function NewScan() {
         title="New Scan"
         description="Scan only websites you own or have explicit written permission to test. Unauthorised scanning may be illegal."
       />
-      <BackendStatus />
+      <BackendStatus onHealth={onHealth} />
       <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
         <Panel>
           <CardHeader>
@@ -117,33 +147,46 @@ function NewScan() {
               <Label>Scan engine</Label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <ModeOption
-                  selected={mode === "demo"}
-                  onClick={() => setMode("demo")}
+                  className="sm:col-span-2"
+                  selected={engine === "backend"}
+                  onClick={() => pick("backend")}
+                  disabled={running || !backendUp}
+                  title="OWASP ZAP via Flask backend"
+                  text={
+                    backendUp
+                      ? `Real scan by OWASP ZAP ${health?.zapVersion ?? ""} through your Flask backend.`
+                      : health
+                        ? "Backend offline — check the connection card above."
+                        : "Checking backend…"
+                  }
+                  tag={backendUp ? "Live" : "Unavailable"}
+                />
+                <ModeOption
+                  selected={engine === "demo"}
+                  onClick={() => pick("demo")}
                   disabled={running}
                   title="Demo Scan"
                   text="Realistic sample findings. The target is not contacted."
                   tag="Sample data"
                 />
                 <ModeOption
-                  selected={mode === "zap"}
-                  onClick={() => zapReady && setMode("zap")}
+                  selected={engine === "zap"}
+                  onClick={() => zapReady && pick("zap")}
                   disabled={running || !zapReady}
-                  title="OWASP ZAP"
-                  text={zapReady ? "Real scan through your ZAP instance." : "Not configured — add your ZAP URL in Settings."}
-                  tag={zapReady ? "Live" : "Setup needed"}
+                  title="OWASP ZAP (direct)"
+                  text={zapReady ? "Real scan straight to your ZAP API." : "Optional — add a ZAP API URL in Settings."}
+                  tag={zapReady ? "Live" : "Not set up"}
                 />
               </div>
-              {!zapReady && (
+              {engine === "backend" && (
                 <p className="text-xs text-muted-foreground">
-                  <Link to="/settings" className="text-primary hover:underline">
-                    Configure OWASP ZAP
-                  </Link>{" "}
-                  to run real scans.
+                  ZAP runs on your backend machine, so addresses like <span className="font-mono">http://127.0.0.1:3000</span>{" "}
+                  mean that machine.
                 </p>
               )}
             </div>
 
-            {mode === "zap" && (
+            {engine === "zap" && (
               <div className="flex items-start justify-between gap-4 rounded-lg border bg-background/40 p-4">
                 <div>
                   <Label htmlFor="active">Include active scan</Label>
@@ -169,9 +212,9 @@ function NewScan() {
             </label>
             {touched && !authorized && <p className="-mt-4 text-xs text-destructive">Confirm authorisation to continue.</p>}
 
-            <Button variant="hero" size="lg" className="w-full" onClick={onStart} disabled={running}>
+            <Button variant="hero" size="lg" className="w-full" onClick={onStart} disabled={running || (touched && !engineReady)}>
               {running ? <Loader2 className="animate-spin" /> : <Radar />}
-              {running ? "Scanning…" : mode === "demo" ? "Start Demo Scan" : "Start ZAP Scan"}
+              {running ? "Scanning…" : engine === "demo" ? "Start Demo Scan" : "Start Real ZAP Scan"}
             </Button>
           </CardContent>
         </Panel>
@@ -181,32 +224,76 @@ function NewScan() {
             <CardTitle className="flex items-center gap-2">
               <Terminal className="size-4 text-primary" /> Scan progress
             </CardTitle>
-            <CardDescription>
-              {job.phase === "idle"
-                ? "Waiting to start"
-                : `${job.mode === "demo" ? "Demo Scan" : "OWASP ZAP"} · ${job.target}`}
+            <CardDescription className="break-all">
+              {job.phase === "idle" ? "Waiting to start" : `${ENGINE_LABEL[job.engine]} · ${job.target}`}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="relative flex h-28 items-center justify-center overflow-hidden rounded-lg border bg-background/60 bg-grid">
-              {running && <div className="absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-primary/40 to-transparent animate-scan-sweep" />}
-              <div className={cn("flex size-14 items-center justify-center rounded-full bg-primary/15 text-primary", running && "animate-pulse-ring")}>
+              {(running || job.phase === "started") && (
+                <div className="absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-primary/40 to-transparent animate-scan-sweep" />
+              )}
+              <div
+                className={cn(
+                  "flex size-14 items-center justify-center rounded-full bg-primary/15 text-primary",
+                  (running || job.phase === "started") && "animate-pulse-ring",
+                )}
+              >
                 {job.phase === "done" ? (
                   <CheckCircle2 className="size-7 text-success" />
                 ) : job.phase === "error" ? (
                   <XCircle className="size-7 text-destructive" />
+                ) : job.phase === "started" ? (
+                  <Radar className="size-7" />
                 ) : (
                   <ShieldAlert className="size-7" />
                 )}
               </div>
             </div>
-            <div>
-              <div className="mb-2 flex justify-between text-sm">
-                <span>{job.stage || "Idle"}</span>
-                <span className="font-mono text-primary">{job.progress}%</span>
+
+            {isBackendJob ? (
+              <div className="text-sm">{job.stage || "Idle"}</div>
+            ) : (
+              <div>
+                <div className="mb-2 flex justify-between text-sm">
+                  <span>{job.stage || "Idle"}</span>
+                  <span className="font-mono text-primary">{job.progress}%</span>
+                </div>
+                <Progress value={job.progress} />
               </div>
-              <Progress value={job.progress} />
-            </div>
+            )}
+
+            {job.phase === "started" && job.backend && (
+              <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4" aria-label="Real ZAP scan status">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-success">
+                    <span className="size-2 animate-pulse rounded-full bg-success" /> {job.backend.message}
+                  </span>
+                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Real OWASP ZAP</span>
+                </div>
+                <div className="text-sm">
+                  ZAP scan ID <span className="font-mono text-lg text-primary">{job.backend.zapScanId}</span>
+                </div>
+                {job.backend.counts && (
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    {(["High", "Medium", "Low", "Informational"] as const).map((k) => (
+                      <div key={k} className="rounded-md border bg-background/60 p-2">
+                        <div className={cn("font-mono text-lg font-bold", RISK_TEXT[k])}>{job.backend!.counts![k]}</div>
+                        <div className="text-[10px] text-muted-foreground">{k === "Informational" ? "Info" : k}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {job.backend.note && <p className="text-xs text-muted-foreground">{job.backend.note}</p>}
+                {job.backend.error && <p className="text-xs text-destructive">{job.backend.error}</p>}
+                {job.backend.lastFetchAt && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Results fetched {new Date(job.backend.lastFetchAt).toLocaleTimeString()}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div ref={logRef} className="h-48 overflow-y-auto rounded-md border bg-background/70 p-3 font-mono text-xs">
               {job.log.length === 0 && <div className="text-muted-foreground">$ awaiting scan…</div>}
               {job.log.map((l, i) => (
@@ -216,19 +303,30 @@ function NewScan() {
               ))}
               {job.error && <div className="mt-1 text-destructive">{job.error}</div>}
             </div>
-            {job.phase === "done" && job.scanId && (
+
+            {(job.phase === "done" || job.phase === "started") && (
               <div className="flex flex-wrap gap-2">
-                <Button asChild variant="hero">
-                  <Link to="/findings" search={{ scan: job.scanId }}>
-                    View findings
-                  </Link>
-                </Button>
-                <Button asChild variant="outline">
-                  <Link to="/risk" search={{ scan: job.scanId }}>
-                    AI risk analysis
-                  </Link>
-                </Button>
-                <Button variant="ghost" onClick={resetJob}>
+                {job.phase === "started" && (
+                  <Button variant="hero" onClick={() => void fetchBackendResults()} disabled={job.backend?.fetching}>
+                    {job.backend?.fetching ? <Loader2 className="animate-spin" /> : <Download />}
+                    {job.scanId ? "Refresh ZAP results" : "Fetch ZAP results"}
+                  </Button>
+                )}
+                {job.scanId && (
+                  <>
+                    <Button asChild variant={job.phase === "done" ? "hero" : "outline"}>
+                      <Link to="/findings" search={{ scan: job.scanId }}>
+                        View findings
+                      </Link>
+                    </Button>
+                    <Button asChild variant="outline">
+                      <Link to="/risk" search={{ scan: job.scanId }}>
+                        AI risk analysis
+                      </Link>
+                    </Button>
+                  </>
+                )}
+                <Button variant="ghost" onClick={resetJob} disabled={job.backend?.fetching}>
                   New scan
                 </Button>
               </div>
@@ -246,6 +344,7 @@ function NewScan() {
 }
 
 function ModeOption({
+  className,
   selected,
   onClick,
   disabled,
@@ -253,6 +352,7 @@ function ModeOption({
   text,
   tag,
 }: {
+  className?: string;
   selected: boolean;
   onClick: () => void;
   disabled: boolean;
@@ -267,6 +367,7 @@ function ModeOption({
       disabled={disabled}
       aria-pressed={selected}
       className={cn(
+        className,
         "rounded-lg border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60",
         selected ? "border-primary bg-primary/10 shadow-glow" : "bg-background/40 hover:border-primary/50",
       )}

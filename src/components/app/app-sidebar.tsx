@@ -91,10 +91,10 @@ export function AppSidebar() {
         <div className="rounded-lg border border-sidebar-border bg-sidebar-accent/50 p-3 text-xs">
           <div className="flex items-center gap-2 font-medium">
             <span className={`size-2 rounded-full ${zap ? "bg-success" : "bg-warning"}`} />
-            {zap ? "OWASP ZAP configured" : "Demo Scan mode"}
+            {zap ? "OWASP ZAP configured" : "Demo + Flask backend"}
           </div>
           <p className="mt-1 text-muted-foreground">
-            {zap ? "Real scans available." : "Connect ZAP in Settings for real scans."}
+            {zap ? "Real scans available." : "Real ZAP scans run through your Flask backend."}
           </p>
         </div>
       </SidebarFooter>

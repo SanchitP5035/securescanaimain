@@ -2,13 +2,15 @@
  * Centralised configuration for the SecureScan Flask backend (which talks to OWASP ZAP).
  * Contains no secrets — only the public base URL and endpoint paths.
  *
- * NOTE: the backend's /scan endpoint is intentionally NOT listed here. It must not be called
- * until authentication and authorised-target restrictions are implemented on the backend.
+ * Only the paths listed in BACKEND_ENDPOINTS are ever requested.
+ * /scan is called only with `authorized: true` after the user ticks the authorisation box.
  */
-export const DEFAULT_BACKEND_URL = "https://nirvana-evolution-kissing-gis.trycloudflare.com";
+export const DEFAULT_BACKEND_URL = "https://reporters-strap-application-peaceful.trycloudflare.com";
 
 export const BACKEND_ENDPOINTS = {
   health: "/health",
+  scan: "/scan",
+  zapSummary: "/zap/summary",
 } as const;
 
 export const BACKEND_TIMEOUT_MS = 10_000;
@@ -66,4 +68,18 @@ export function parseHealthBody(body: unknown): { state: BackendState; zapVersio
     zapVersion: version,
     message: "Backend is reachable but did not report a connected OWASP ZAP instance.",
   };
+}
+
+/** Friendly message for an error response from POST /scan (status codes documented by the Flask backend). */
+export function describeScanError(status: number, body: unknown): string {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const detail = [b["error"], b["message"], b["detail"]].find((v) => typeof v === "string" && v) as string | undefined;
+  const base: Record<number, string> = {
+    400: "Backend rejected the target: invalid URL.",
+    403: "Backend refused the scan: authorisation required.",
+    500: "Backend error: the ZAP API key is not configured on the Flask server.",
+    502: "Backend could not talk to OWASP ZAP (ZAP request failed). Is ZAP running?",
+  };
+  const msg = base[status] ?? `Backend responded with HTTP ${status}.`;
+  return detail && !msg.includes(detail) ? `${msg} (${detail})` : msg;
 }

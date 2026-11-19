@@ -4,21 +4,39 @@ import { overallRisk, processAlerts } from "./risk";
 import type { RawAlert, Scan, ScanMode } from "./types";
 import { getSettings, saveScan } from "../store";
 import { zapAlerts, zapStart, zapStartActive, zapStatus } from "./zap.functions";
+import { backendStartScan, backendZapSummary } from "../backend/backend.functions";
+import type { ZapRiskCounts } from "../backend/summary";
 
-export type Phase = "idle" | "running" | "done" | "error";
+/** "started" = a Flask-backend ZAP scan was accepted; results are fetched separately. */
+export type Phase = "idle" | "running" | "started" | "done" | "error";
+
+/** Where a scan runs: demo engine, ZAP API directly, or ZAP through the user's Flask backend. */
+export type Engine = "demo" | "zap" | "backend";
+
+export interface BackendJob {
+  zapScanId: string;
+  message: string;
+  fetching: boolean;
+  lastFetchAt?: string;
+  counts?: ZapRiskCounts | null;
+  note?: string | undefined;
+  error?: string | undefined;
+}
 
 export interface JobState {
   phase: Phase;
+  engine: Engine;
   mode: ScanMode;
   target: string;
   progress: number;
   stage: string;
   log: { at: string; text: string }[];
   error?: string;
-  scanId?: string;
+  scanId?: string | undefined;
+  backend?: BackendJob;
 }
 
-const IDLE: JobState = { phase: "idle", mode: "demo", target: "", progress: 0, stage: "", log: [] };
+const IDLE: JobState = { phase: "idle", engine: "demo", mode: "demo", target: "", progress: 0, stage: "", log: [] };
 let state: JobState = IDLE;
 const listeners = new Set<() => void>();
 
@@ -43,7 +61,10 @@ export function useScanJob(): JobState {
 }
 
 export function resetJob() {
-  if (state.phase !== "running") set({ ...IDLE, log: [] });
+  if (state.phase !== "running" && !state.backend?.fetching) {
+    state = { ...IDLE, log: [] };
+    set({});
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -105,10 +126,12 @@ async function runZap(active: boolean): Promise<RawAlert[]> {
   return alerts;
 }
 
-export async function startScan(target: string, mode: ScanMode, active: boolean) {
+export async function startScan(target: string, engine: Engine, active: boolean) {
   if (state.phase === "running") return;
+  if (engine === "backend") return startBackendScan(target);
+  const mode: ScanMode = engine;
   const startedAt = new Date();
-  state = { ...IDLE, phase: "running", mode, target, log: [] };
+  state = { ...IDLE, phase: "running", engine, mode, target, log: [] };
   set({}, `Scan started for ${target} in ${mode === "demo" ? "DEMO" : "OWASP ZAP"} mode`);
   try {
     const raw = mode === "demo" ? await runDemo() : await runZap(active);
@@ -134,6 +157,76 @@ export async function startScan(target: string, mode: ScanMode, active: boolean)
     );
   } catch (e) {
     set({ phase: "error", error: e instanceof Error ? e.message : "Scan failed" }, "Scan failed");
+  }
+}
+
+let backendStartedAt = new Date();
+
+/** Starts a real OWASP ZAP scan through the Flask backend's POST /scan. */
+async function startBackendScan(target: string) {
+  backendStartedAt = new Date();
+  state = { ...IDLE, phase: "running", engine: "backend", mode: "zap", target, log: [], stage: "Contacting Flask backend" };
+  set({}, `Real OWASP ZAP scan requested for ${target} via Flask backend`);
+  try {
+    const r = await backendStartScan({
+      data: { baseUrl: getSettings().backendUrl || undefined, target, authorized: true },
+    });
+    set(
+      {
+        phase: "started",
+        stage: `${r.message} · ZAP scan ID ${r.zapScanId}`,
+        backend: { zapScanId: r.zapScanId, message: r.message, fetching: false },
+      },
+      `[backend] ${r.message} (ZAP scan ID ${r.zapScanId})`,
+    );
+  } catch (e) {
+    set({ phase: "error", error: e instanceof Error ? e.message : "Scan request failed" }, "Scan request failed");
+  }
+}
+
+/** Fetches real ZAP alerts from GET /zap/summary and saves them as a ZAP scan. Never fabricates results. */
+export async function fetchBackendResults() {
+  const b = state.backend;
+  if (state.engine !== "backend" || !b || b.fetching) return;
+  set({ backend: { ...b, fetching: true, error: undefined } }, "[backend] Fetching real results from /zap/summary");
+  try {
+    const r = await backendZapSummary({
+      data: { baseUrl: getSettings().backendUrl || undefined, target: state.target },
+    });
+    const at = new Date();
+    const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const other = r.otherSiteAlerts ? ` (${plural(r.otherSiteAlerts, "alert")} for other sites ignored)` : "";
+    let note: string | undefined;
+    let scanId = state.scanId;
+    if (r.alerts.length > 0) {
+      const { findings, rawCount, duplicatesRemoved } = processAlerts(r.alerts);
+      const scan: Scan = {
+        id: `scn_${backendStartedAt.getTime().toString(36)}`,
+        targetUrl: state.target,
+        mode: "zap",
+        activeScan: false,
+        startedAt: backendStartedAt.toISOString(),
+        completedAt: at.toISOString(),
+        durationMs: at.getTime() - backendStartedAt.getTime(),
+        rawAlertCount: rawCount,
+        duplicatesRemoved,
+        findings,
+        overallRisk: overallRisk(findings),
+      };
+      saveScan(scan);
+      scanId = scan.id;
+      note = `${plural(rawCount, "real ZAP alert")} → ${plural(findings.length, "unique finding")} (${plural(duplicatesRemoved, "duplicate")} removed)${other}. Saved to Scan History.`;
+    } else if (r.hasAlertList) {
+      note = `ZAP has not reported any alerts for this site yet${other}. The scan may still be running — fetch again in a moment.`;
+    } else {
+      note = r.counts
+        ? "The backend summary only contains totals, not the individual alerts, so detailed findings cannot be shown."
+        : "The backend summary did not contain any ZAP alerts.";
+    }
+    set({ scanId, backend: { ...b, fetching: false, lastFetchAt: at.toISOString(), counts: r.counts, note } }, `[backend] ${note}`);
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "Could not fetch results";
+    set({ backend: { ...b, fetching: false, error } }, `[backend] ${error}`);
   }
 }
 

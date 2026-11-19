@@ -16,7 +16,7 @@ const STATE_UI = {
 } as const;
 
 /** Shows whether the Flask backend (and the OWASP ZAP behind it) answers GET /health. */
-export function BackendStatus() {
+export function BackendStatus({ onHealth }: { onHealth?: (h: BackendHealth | null) => void } = {}) {
   const settings = useSettings();
   const baseUrl = resolveBackendUrl(settings.backendUrl);
   const [checking, setChecking] = useState(true);
@@ -43,6 +43,10 @@ export function BackendStatus() {
   useEffect(() => {
     void check();
   }, [check]);
+
+  useEffect(() => {
+    onHealth?.(checking ? null : health);
+  }, [health, checking, onHealth]);
 
   const ui = health ? STATE_UI[health.state] : null;
   let host = baseUrl;
@@ -97,8 +101,7 @@ export function BackendStatus() {
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          This only checks connectivity (GET /health). Scans through this backend stay disabled until authentication
-          and authorised-target restrictions are in place.{" "}
+          Status comes from GET /health. Real scans use POST /scan and results come from /zap/summary.{" "}
           {health?.state === "offline" && (
             <>
               Tunnel URL changed?{" "}
